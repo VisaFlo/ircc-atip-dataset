@@ -84,6 +84,16 @@ def emit(threads: list[dict], out_dir: str) -> dict:
         n = used.get(base, 0) + 1
         used[base] = n
         records.append(_to_record(thread, base if n == 1 else f"{base}-{n}"))
+    return write_records(records, out_dir)
+
+
+def write_records(records: list[dict], out_dir: str) -> dict:
+    """Write finished public records as year files + index.json.
+
+    Split out of ``emit`` so an incremental ingest can rewrite the dataset
+    from already-published records without re-deriving their ids.
+    """
+    os.makedirs(out_dir, exist_ok=True)
 
     # Group by year of date; dateless records go to "undated".
     groups: dict[str, list[dict]] = {}

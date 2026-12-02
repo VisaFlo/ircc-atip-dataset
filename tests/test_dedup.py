@@ -202,3 +202,52 @@ class TestTrackingStamps:
                         "2017-06-03", "raw c", "2A-2021-90643")
         out = dedup([a, b, c])
         assert len(out) == 2
+
+
+class TestTornSubjects:
+    """2026 printouts wrap long subjects; OCR copies then differ in length."""
+
+    def test_long_prefix_within_window_merges(self):
+        # Ratio alone (< 0.9) would keep these apart; only the prefix rule merges.
+        full = ("Request for Regulatory and Policy Clarification - Restoration of Status and "
+                "Eligibility for a Post-Graduation Work Permit")
+        cut = "Request for Regulatory and Policy Clarification - Restoration of Status and"
+        out = dedup([make_thread(full, "2025-11-18", "x" * 50, "A-2025-85182"),
+                     make_thread(cut, "2025-11-19", "y", "A-2026-39320")])
+        assert len(out) == 1
+
+    def test_short_prefix_does_not_merge(self):
+        out = dedup([make_thread("PGWP eligibility question", "2025-11-18", "x", "A"),
+                     make_thread("PGWP eligibility question for spouses of students", "2025-11-18", "y", "B")])
+        assert len(out) == 2
+
+    def test_long_prefix_outside_window_does_not_merge(self):
+        full = "Clarification Regarding Eligibility for Temporary or Permanent Residence Applications"
+        cut = "Clarification Regarding Eligibility for Temporary or Permanent Residence"
+        out = dedup([make_thread(full, "2025-11-01", "x", "A"),
+                     make_thread(cut, "2025-11-19", "y", "B")])
+        assert len(out) == 2
+
+    def test_same_stamp_merges_despite_different_subjects(self):
+        out = dedup([
+            make_thread("Home Care Worker pilots condition - REP-B-2025-1363 - Due 30-Oct-25",
+                        "2025-10-09", "x", "A-2025-81965"),
+            make_thread("For action - HCWIP Condition Clarity - REP-B-2025-1363", "2025-10-30",
+                        "y", "A-2026-39320"),
+        ])
+        assert len(out) == 1
+        assert out[0]["atip_release"] == ["A-2025-81965", "A-2026-39320"]
+
+    def test_same_stamp_far_apart_does_not_merge(self):
+        out = dedup([
+            make_thread("Topic one - REP-B-2025-1363", "2025-03-01", "x", "A"),
+            make_thread("Topic two - REP-B-2025-1363", "2025-10-30", "y", "B"),
+        ])
+        assert len(out) == 2
+
+    def test_same_stamp_dated_and_undated_do_not_merge(self):
+        out = dedup([
+            make_thread("Topic one - REP-B-2025-1363", "2025-03-01", "x", "A"),
+            make_thread("Topic two - REP-B-2025-1363", None, "y", "B"),
+        ])
+        assert len(out) == 2
