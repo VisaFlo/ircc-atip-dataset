@@ -26,6 +26,8 @@ Requested free of charge through the informal-request route on open.canada.ca. A
 | [GCMS Full Outage: Post-Incident Report (39p)](gcms-full-outage-incident-report.md) | 1A-2025-13519 |
 | [TR Decision Making (CC8000): officer training course (1,524p)](tr-decision-making-course.md) | A-2021-22877 |
 | [Canadian Experience Class: Qualifying Work Experience (669p)](cec-qualifying-work-experience.md) | A-2025-58066 |
+| [APR Portal IMM 5710 / IMM 5708 Upload Error, Feb–Mar 2026: Internal Emails (50p)](apr-portal-imm5710-5708-upload-error-2026.md) | 1A-2025-09826 |
+| [Immigration Representatives Mailbox: 30-Day Service Standard Counts, 2024–2025 (2p)](reps-mailbox-service-standard-2024-2025.md) | A-2025-92038 |
 
 The two R10 Review Manual releases are the same manual disclosed twice under different ATIP requests. Their redactions differ, so each contains passages the other withholds — read both.
 

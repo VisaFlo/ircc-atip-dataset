@@ -9,7 +9,10 @@ inflated.
 Two threads are considered duplicates iff their normalized subjects are
 highly similar (difflib ratio > 0.9) and their dates fall within +/-3
 days — or both dates are missing and the normalized subjects are exactly
-equal. On merge the thread with the longer ``raw`` (more complete OCR)
+equal. Two narrower rules catch copies whose subjects OCR tore apart: a
+long subject (45+ chars) that is a prefix of the other within the same
++/-3 days (a subject cut where it wrapped), and the same registrar stamp
+set (REP-B-2025-1767) within 45 days. On merge the thread with the longer ``raw`` (more complete OCR)
 wins, and ``atip_release`` becomes the sorted list of every contributing
 release. Stdlib only; no third-party deps.
 
@@ -38,6 +41,17 @@ from difflib import SequenceMatcher
 
 _SIMILARITY_THRESHOLD = 0.9
 _DATE_WINDOW_DAYS = 3
+
+# A subject cut short where it wrapped onto a second line (the Outlook print
+# layout of the 2026 packages) is a prefix of the full one. Only long
+# prefixes count: short generic openings ("clarification regarding pgwp")
+# start many different questions.
+_MIN_PREFIX_CHARS = 45
+
+# Same registrar stamp (REP-B-2025-1767) = same inquiry, even when the two
+# copies' subjects were torn differently by OCR. Bounded in time so a
+# misread stamp cannot pull in a thread from another season.
+_SAME_STAMP_WINDOW_DAYS = 45
 
 # Subjects arrive already RE:/FW:-normalized by the splitter; for comparison
 # we additionally casefold and strip punctuation/whitespace noise (OCR often
@@ -85,6 +99,9 @@ def _similar(a: str, b: str) -> bool:
     la, lb = len(a), len(b)
     if not la or not lb:
         return False
+    short, long_ = (a, b) if la <= lb else (b, a)
+    if len(short) >= _MIN_PREFIX_CHARS and long_.startswith(short):
+        return True
     # Cheap length-band prefilter: SequenceMatcher.ratio() can never exceed
     # 2*min(la,lb)/(la+lb), so skip the O(n*m) pass when that bound already
     # fails the threshold.
@@ -108,6 +125,25 @@ def dedup(threads: list[dict]) -> list[dict]:
     Returns new dicts (inputs are not mutated). Every output thread carries
     ``atip_release`` as a sorted list[str] of contributing releases (empty
     if no input carried one).
+    """
+    out: list[dict] = []
+    for members in clusters(threads):
+        winner = max(members, key=lambda i: len(threads[i].get("raw") or ""))
+        merged = dict(threads[winner])
+        merged["atip_release"] = sorted(
+            {r for i in members for r in _releases(threads[i])}
+        )
+        out.append(merged)
+    return out
+
+
+def clusters(threads: list[dict]) -> list[list[int]]:
+    """Group duplicate threads; return lists of input indices.
+
+    Each inner list is one cluster, in ascending index order; clusters are
+    ordered by their first member. This is the matching half of ``dedup``,
+    exposed so an incremental ingest can see which new threads duplicate
+    records already published.
     """
     n = len(threads)
     parent = list(range(n))
@@ -157,6 +193,21 @@ def dedup(threads: list[dict]) -> list[dict]:
             if _similar(norms[i], norms[jj]):
                 try_union(i, jj)
 
+    # --- same registrar stamp within the stamp window (or both undated).
+    by_stamp: dict[frozenset[str], list[int]] = {}
+    for i, (_, ids) in enumerate(normed):
+        if ids:
+            by_stamp.setdefault(ids, []).append(i)
+    for members in by_stamp.values():
+        for x, i in enumerate(members):
+            for j in members[:x]:
+                di, dj = dates[i], dates[j]
+                if (di is None) != (dj is None):
+                    continue
+                if di is not None and abs((di - dj).days) > _SAME_STAMP_WINDOW_DAYS:
+                    continue
+                try_union(j, i)
+
     # --- undated threads: merge only on exact normalized-subject equality,
     # bucketed by subject so lookup is O(1) (the REP-id guard still applies
     # inside a bucket via try_union).
@@ -169,17 +220,8 @@ def dedup(threads: list[dict]) -> list[dict]:
             try_union(j, i)
         bucket.append(i)
 
-    # --- emit: one thread per cluster, ordered by first appearance.
-    clusters: dict[int, list[int]] = {}
+    # --- one cluster per root, ordered by first appearance.
+    groups: dict[int, list[int]] = {}
     for i in range(n):
-        clusters.setdefault(find(i), []).append(i)
-
-    out: list[dict] = []
-    for members in sorted(clusters.values(), key=lambda m: m[0]):
-        winner = max(members, key=lambda i: len(threads[i].get("raw") or ""))
-        merged = dict(threads[winner])
-        merged["atip_release"] = sorted(
-            {r for i in members for r in _releases(threads[i])}
-        )
-        out.append(merged)
-    return out
+        groups.setdefault(find(i), []).append(i)
+    return sorted(groups.values(), key=lambda m: m[0])

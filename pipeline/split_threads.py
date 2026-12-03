@@ -403,10 +403,49 @@ def _split_oldformat_region(text: str) -> list[dict]:
     return threads
 
 
+# --- Outlook "Print" output (A-2026-37384, -37350, -37456, -39320) --------
+# Some 2026 packages print each email instead of exporting it. Every printout
+# opens with the display name of the employee who printed it, on its own line
+# directly above the From: header:
+#
+#     Ruscito, Giovanni (IRCC/IRCC)
+#     From: Immigration Representatives / Représentants immigration (IRCC)
+#     Sent: January 7, 2026 3:33 PM
+#
+# A quoted reply inside a chain never carries that line, so it is a clean
+# thread boundary, like Archived:. Without it, every printout after the last
+# Archived: export was swallowed into that one export (584 pages of
+# A-2026-37384 came out as 37 threads).
+_PRINT_HEADER_RE = re.compile(
+    r"^[^\S\n]*(?:#+[^\S\n]*)?[A-Z][^\n,():;<>@]{0,40},[^\S\n]+[^\n,():;<>@]{1,40}"
+    r"\(IRCC/IRCC\)[^\n;]*\n(?=(?:[^\S\n]*\n)*[^\S\n]*(?:#+[^\S\n]*)?From\b)",
+    re.MULTILINE,
+)
+
+
 def split_threads(text: str) -> list[dict]:
-    """Split raw OCR markdown into thread dicts, region-aware: Archived: email
-    exports split first; regions between/before them that carry old-format
-    header clusters are split by the old-format rules."""
+    """Split raw OCR markdown into thread dicts, region-aware: printed emails
+    (print-header line) and Archived: email exports split first; regions
+    before them that carry old-format header clusters are split by the
+    old-format rules."""
+    if not text or not text.strip():
+        return []
+    starts = [m.start() for m in _PRINT_HEADER_RE.finditer(text)]
+    if not starts:
+        return _split_exports(text)
+    threads = _split_exports(text[: starts[0]])
+    for start, end in zip(starts, starts[1:] + [len(text)]):
+        part = text[start:end]
+        # One printout = one thread, unless an Archived: export follows it in
+        # the same merged file: then the export starts its own thread.
+        printout, *exports = _ARCHIVED_RE.split(part)
+        threads.append(_make_thread(printout))
+        threads.extend(_make_thread(b) for b in exports if b.strip())
+    return threads
+
+
+def _split_exports(text: str) -> list[dict]:
+    """Archived:-export and old-format splitting (text without printouts)."""
     if not text or not text.strip():
         return []
     if not _ARCHIVED_RE.search(text):
